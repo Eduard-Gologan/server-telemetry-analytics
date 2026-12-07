@@ -1,3 +1,4 @@
 Django>=5.2
+djangorestframework>=3.16
 # only for DATABASE_URL=postgresql://... (SQLite uses the standard library)
 psycopg[binary]>=3.1

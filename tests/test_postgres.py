@@ -99,6 +99,11 @@ client, out = Client(), {}
 for url in ("/", "/?host=srv1&metric=cpu_percent&hours=48", "/anomalies/?severity=CRITICAL", "/logs/?level=ERROR"):
     out[url] = client.get(url).status_code
 out["home_html"] = client.get("/").content.decode()
+for url in ("/api/hosts/", "/api/metrics/?limit=5", "/api/metrics/latest/", "/api/logs/?level=ERROR",
+            "/api/anomalies/?severity=CRITICAL", "/api/metrics/series/?host=srv1&metric=cpu_percent&hours=48"):
+    response = client.get(url)
+    out[url] = response.status_code
+    out["json " + url] = response.json()
 out["tz_aware"] = SystemMetric.objects.first().collected_at.tzinfo is not None
 try:
     with connection.cursor() as cur:
@@ -143,6 +148,20 @@ class DashboardOnPostgres(unittest.TestCase):
         for url in ("/", "/?host=srv1&metric=cpu_percent&hours=48", "/anomalies/?severity=CRITICAL",
                     "/logs/?level=ERROR"):
             self.assertEqual(self.result[url], 200, url)
+
+    def test_api_on_postgres(self):
+        for url in ("/api/hosts/", "/api/metrics/?limit=5", "/api/metrics/latest/", "/api/logs/?level=ERROR",
+                    "/api/anomalies/?severity=CRITICAL", "/api/metrics/series/?host=srv1&metric=cpu_percent&hours=48"):
+            self.assertEqual(self.result[url], 200, url)
+        hosts = {h["host"]: h for h in self.result["json /api/hosts/"]}
+        self.assertTrue(hosts["live-srv"]["online"])
+        self.assertTrue(hosts["srv1"]["last_seen"].endswith("Z"))  # UTC even with DASHBOARD_TIME_ZONE=Europe/Rome
+        self.assertEqual(len(self.result["json /api/metrics/?limit=5"]["results"]), 5)
+        anomalies = self.result["json /api/anomalies/?severity=CRITICAL"]["results"]
+        self.assertEqual(sorted(a["method"] for a in anomalies), ["error_rate", "iqr", "zscore"])
+        points = self.result["json /api/metrics/series/?host=srv1&metric=cpu_percent&hours=48"]["points"]
+        self.assertEqual(points[-1][0][-1], "Z")
+        self.assertEqual(max(v for _, v in points), 95.0)
 
     def test_timestamps_are_aware_and_host_status_works(self):
         self.assertTrue(self.result["tz_aware"])

@@ -155,6 +155,80 @@ class ReadOnlyTests(unittest.TestCase):
         self.assertFalse(ReadOnlyRouter().allow_migrate("default", "telemetry_ui"))
 
 
+class ApiTests(unittest.TestCase):
+    """JSON API (telemetry_ui/api.py): same fixture as the pages, timestamps always in UTC."""
+
+    def setUp(self):
+        from django.test import Client
+
+        self.client = Client()
+
+    def json(self, url, status=200, **params):
+        response = self.client.get(url, params)
+        self.assertEqual(response.status_code, status, response.content)
+        self.assertEqual(response["Content-Type"], "application/json")
+        return response.json()
+
+    def test_root_lists_the_endpoints(self):
+        self.assertEqual(sorted(self.json("/api/")), ["anomalies", "hosts", "logs", "metrics"])
+
+    def test_hosts_with_last_seen_in_utc(self):
+        hosts = self.json("/api/hosts/")
+        self.assertEqual([(h["host"], h["last_seen"], h["online"]) for h in hosts],
+                         [("srv1", "2020-01-01T09:09:00Z", False), ("srv2", "2020-01-01T09:05:00Z", False)])
+
+    def test_metrics_cursor_pagination_walks_every_row_once(self):
+        seen, url, params = [], "/api/metrics/", {"limit": 5}
+        while url:
+            page = self.json(url, **params)
+            self.assertLessEqual(len(page["results"]), 5)
+            seen += [r["id"] for r in page["results"]]
+            url, params = page["next"], {}
+        self.assertEqual(len(seen), len(METRICS))
+        self.assertEqual(len(set(seen)), len(METRICS))
+
+    def test_metrics_filters_newest_first(self):
+        rows = self.json("/api/metrics/", host="srv1", metric="cpu_percent",
+                         since="2020-01-01T09:05:00Z", until="2020-01-01 09:08:00")["results"]
+        self.assertEqual([r["collected_at"] for r in rows],
+                         ["2020-01-01T09:07:00Z", "2020-01-01T09:06:00Z", "2020-01-01T09:05:00Z"])
+
+    def test_latest_per_host_and_metric(self):
+        rows = self.json("/api/metrics/latest/", host="srv1")
+        self.assertEqual([(r["metric_name"], r["metric_value"]) for r in rows],
+                         [("cpu_percent", 19.0), ("mem_percent", 41.5)])
+
+    def test_series_for_charts(self):
+        data = self.json("/api/metrics/series/", host="srv1", metric="cpu_percent", hours=48)
+        self.assertEqual((data["unit"], len(data["points"])), ("percent", 10))
+        self.assertEqual(data["points"][0], ["2020-01-01T09:00:00Z", 10.0])
+        self.assertEqual(self.json("/api/metrics/series/", host="nope", metric="cpu_percent")["points"], [])
+        self.json("/api/metrics/series/", 400, host="srv1")
+
+    def test_logs_and_anomalies_filters(self):
+        logs = self.json("/api/logs/", level="ERROR")["results"]
+        self.assertEqual([(r["service"], r["message"]) for r in logs], [("nginx", "upstream timed out")])
+        anomalies = self.json("/api/anomalies/", severity="CRITICAL")["results"]
+        self.assertEqual([(a["subject"], a["method"]) for a in anomalies], [("nginx", "error_rate")])
+        newest_window_first = [a["window_start"] for a in self.json("/api/anomalies/")["results"]]
+        self.assertEqual(newest_window_first, sorted(newest_window_first, reverse=True))
+
+    def test_bad_parameters_are_400_not_500(self):
+        self.json("/api/logs/", 400, level="LOUD")
+        self.json("/api/anomalies/", 400, severity="HUGE")
+        self.json("/api/metrics/", 400, since="yesterday")
+        self.json("/api/metrics/series/", 400, host="srv1", metric="cpu_percent", hours="many")
+
+    def test_api_is_read_only(self):
+        before = file_digest()
+        for url in ("/api/metrics/", "/api/logs/", "/api/anomalies/", "/api/hosts/"):
+            self.assertEqual(self.client.post(url, {"host": "x"}).status_code, 405)
+        first_id = self.json("/api/metrics/")["results"][0]["id"]
+        self.assertEqual(self.client.put(f"/api/metrics/{first_id}/", {}).status_code, 405)
+        self.assertEqual(self.client.delete(f"/api/metrics/{first_id}/").status_code, 405)
+        self.assertEqual(file_digest(), before)
+
+
 class SettingsTests(unittest.TestCase):
     def test_database_urls(self):
         from dashboard.settings import database_settings

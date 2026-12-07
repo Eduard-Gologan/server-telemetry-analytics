@@ -58,7 +58,7 @@ DEBUG = (env("DASHBOARD_DEBUG") or "false").lower() in ("1", "true", "yes")
 EXTRA_HOSTS = {h.strip() for h in (env("DASHBOARD_ALLOWED_HOSTS") or "").split(",") if h.strip()}
 ALLOWED_HOSTS = sorted({DASHBOARD_HOST, "127.0.0.1", "localhost"} | EXTRA_HOSTS)
 
-INSTALLED_APPS = ["telemetry_ui"]
+INSTALLED_APPS = ["rest_framework", "telemetry_ui"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -80,3 +80,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 TIME_ZONE = env("DASHBOARD_TIME_ZONE") or "UTC"
 USE_I18N = False
+
+# JSON API (telemetry_ui/api.py): read-only, JSON only (no browsable API, so no static files to serve),
+# no authentication like the HTML pages: keep it on the LAN / behind the reverse proxy.
+# Without django.contrib.auth installed, DRF must not try to build an AnonymousUser.
+REST_FRAMEWORK = {
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": [],
+    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
+    "UNAUTHENTICATED_USER": None,
+    "UNAUTHENTICATED_TOKEN": None,
+}

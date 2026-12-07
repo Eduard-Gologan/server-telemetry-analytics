@@ -133,9 +133,13 @@ sudo -u telemetry_web psql -d telemetry -c "DELETE FROM anomalies;"
 # dashboard dal socket, senza passare da Caddy: atteso 200
 curl -s -o /dev/null -w '%{http_code}\n' --unix-socket /srv/telemetry/run/gunicorn.sock \
   -H 'Host: telemetry.home.arpa' http://localhost/
+
+# API REST dal socket: atteso JSON con "online": true
+curl -s --unix-socket /srv/telemetry/run/gunicorn.sock -H 'Host: telemetry.home.arpa' http://localhost/api/hosts/
 ```
 
-Dal PC apri <https://telemetry.home.arpa>. L'host deve risultare `online`.
+Dal PC apri <https://telemetry.home.arpa>. L'host deve risultare `online`. L'API è su
+<https://telemetry.home.arpa/api/>.
 
 Le anomalie compaiono solo quando c'è una baseline (almeno 10 campioni nelle 24 ore prima della finestra). Su un
 server tranquillo `0 anomalies found` è il risultato normale:
@@ -146,6 +150,8 @@ journalctl -u telemetry-analytics -n 20 --no-pager
 ```
 
 ## 9. Aggiornamento
+
+Dopo ogni merge su `main` (ad esempio quando arriva una nuova dipendenza come Django REST Framework):
 
 ```bash
 cd /opt/server-telemetry-analytics

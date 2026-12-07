@@ -1,14 +1,13 @@
 """Read-only pages: every view is GET-only and only runs SELECTs."""
 from datetime import timedelta
 
-from django.conf import settings
 from django.core.paginator import Paginator
-from django.db.models import Case, IntegerField, Max, OuterRef, Subquery, Value, When
+from django.db.models import Case, IntegerField, Max, Value, When
 from django.shortcuts import render
-from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from .models import LEVELS, METHODS, SEVERITIES, Anomaly, ServiceLog, SystemMetric
+from .queries import host_status, latest_per, thin
 
 CHART_W, CHART_H, PAD_L, PAD_R, PAD_T, PAD_B = 720, 240, 56, 16, 16, 28
 MAX_POINTS = 400  # keeps the SVG light; longer ranges are thinned evenly
@@ -29,20 +28,11 @@ def _distinct(model, field):
     return list(model.objects.order_by(field).values_list(field, flat=True).distinct())
 
 
-def _latest_per(model, keys, time_field, qs):
-    """Newest row per group of `keys` (e.g. per host+metric), via a correlated subquery."""
-    newest = (model.objects.filter(**{k: OuterRef(k) for k in keys})
-              .order_by(f"-{time_field}", "-id").values("id")[:1])
-    return qs.filter(id=Subquery(newest)).order_by(*keys)
-
-
 def build_chart(rows, unit):
     """rows: [(datetime, value)] ascending -> SVG geometry for one line series, or None."""
     if len(rows) < 2:
         return None
-    if len(rows) > MAX_POINTS:
-        step = len(rows) / MAX_POINTS
-        rows = [rows[int(i * step)] for i in range(MAX_POINTS)] + [rows[-1]]
+    rows = thin(rows, MAX_POINTS)
     t0, t1 = rows[0][0], rows[-1][0]
     values = [v for _, v in rows]
     lo, hi = (0.0, 100.0) if unit == "percent" else (min(values), max(values))
@@ -69,11 +59,7 @@ def build_chart(rows, unit):
 @require_GET
 def overview(request):
     f = _filters(request, "host", "metric", "hours")
-    hosts = list(SystemMetric.objects.values("host").annotate(last_seen=Max("collected_at")).order_by("host"))
-    stale_after = timedelta(seconds=3 * settings.COLLECTOR_INTERVAL_SECONDS)
-    now = timezone.now()
-    for h in hosts:
-        h["online"] = now - h["last_seen"] <= stale_after
+    hosts = host_status()
 
     metrics = SystemMetric.objects.all()
     services = ServiceLog.objects.all()
@@ -100,8 +86,8 @@ def overview(request):
     return render(request, "telemetry_ui/overview.html", {
         "filters": f, "hours": hours, "hosts": hosts,
         "host_choices": [h["host"] for h in hosts], "metric_choices": _distinct(SystemMetric, "metric_name"),
-        "latest": _latest_per(SystemMetric, ("host", "metric_name"), "collected_at", metrics),
-        "services": _latest_per(ServiceLog, ("host", "service"), "logged_at", services),
+        "latest": latest_per(SystemMetric, ("host", "metric_name"), "collected_at", metrics),
+        "services": latest_per(ServiceLog, ("host", "service"), "logged_at", services),
         "chart": chart, "chart_host": chart_host, "chart_metric": chart_metric, "unit": unit,
     })
 
