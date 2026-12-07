@@ -63,8 +63,9 @@ I test verificano che l'hash del file del database resti identico dopo la naviga
 | Raccolta | `psutil`, `journalctl` (cursore incrementale), `systemctl is-active` |
 | Analisi | `pandas`, `numpy` |
 | Web | Django 5.2+, template HTML con grafici SVG generati lato server (nessun JS o CDN) |
+| API | Django REST Framework: JSON in sola lettura, paginazione a cursore, orari in UTC |
 | Database | SQLite (stdlib) in sviluppo · PostgreSQL con `psycopg` 3 in produzione |
-| Test | `unittest`: 39 test su SQLite (in memoria o file temporaneo, comandi di sistema simulati con mock) + 7 test di integrazione su PostgreSQL, eseguiti in CI con GitHub Actions |
+| Test | `unittest`: 48 test su SQLite (in memoria o file temporaneo, comandi di sistema simulati con mock) + 8 test di integrazione su PostgreSQL, eseguiti in CI con GitHub Actions |
 | Deploy | systemd (service + timer), gunicorn su socket unix, Caddy come reverse proxy HTTPS ([`docs/deploy.md`](docs/deploy.md)) |
 
 ## Struttura del repository
@@ -90,7 +91,7 @@ server-telemetry-analytics/
 ├── dashboard/               # Django, sola lettura
 │   ├── manage.py
 │   ├── dashboard/           #   settings (DATABASE_URL -> connessione read-only), urls, wsgi
-│   ├── telemetry_ui/        #   modelli non gestiti, router, viste, template
+│   ├── telemetry_ui/        #   modelli non gestiti, router, viste, template, api.py (DRF)
 │   └── requirements.txt
 ├── deploy/                  # produzione: unit systemd, env di esempio, ruoli PostgreSQL, blocco Caddy
 │   ├── systemd/             #   collector e analytics (service + timer), dashboard (gunicorn)
@@ -169,6 +170,7 @@ Apri <http://127.0.0.1:8050>:
 - `/`: stato degli host, ultime metriche, grafico della serie temporale (filtri per host, metrica, ore) e ultimo evento per servizio.
 - `/anomalies/`: anomalie ordinate per severità e finestra, con filtri per host, metodo e severità.
 - `/logs/`: eventi filtrabili per host, servizio e livello (`ERROR`, `CRITICAL`, …).
+- `/api/`: API REST in JSON, descritta più sotto.
 
 **7. Esegui i test**
 
@@ -176,7 +178,7 @@ Apri <http://127.0.0.1:8050>:
 python -m unittest discover -s tests -t .
 ```
 
-I test di `tests/test_postgres.py` vengono saltati (`skipped=7`) finché non indichi un database PostgreSQL di prova.
+I test di `tests/test_postgres.py` vengono saltati (`skipped=8`) finché non indichi un database PostgreSQL di prova.
 Il nome deve finire in `_test`, perché le tabelle vengono cancellate e ricreate:
 
 ```bash
@@ -185,6 +187,45 @@ TEST_POSTGRES_URL=postgresql:///telemetry_test python -m unittest discover -s te
 ```
 
 `seed_demo_data.py` scrive nel database di `DATABASE_URL`, quindi la demo funziona anche su PostgreSQL.
+
+## API REST
+
+Django REST Framework espone gli stessi dati della dashboard in JSON, **in sola lettura**: solo `GET`, mentre
+`POST`, `PUT` e `DELETE` rispondono `405`. Non c'è autenticazione, come per le pagine HTML: va tenuta in LAN o dietro
+il reverse proxy.
+
+| Endpoint | Contenuto | Filtri |
+|----------|-----------|--------|
+| `GET /api/` | elenco degli endpoint | |
+| `GET /api/hosts/` | host, ultimo campione, `online` | |
+| `GET /api/metrics/` | campioni, dal più recente | `host`, `metric`, `since`, `until`, `limit` |
+| `GET /api/metrics/latest/` | ultimo valore di ogni metrica per host | `host`, `metric` |
+| `GET /api/metrics/series/` | una serie per i grafici: `[[timestamp, valore], ...]`, dalla più vecchia, max 2000 punti | `host` e `metric` obbligatori, `hours` (1-720) |
+| `GET /api/logs/` | eventi di servizio, dal più recente | `host`, `service`, `level`, `since`, `until`, `limit` |
+| `GET /api/anomalies/` | anomalie, dalla finestra più recente | `host`, `source`, `subject`, `method`, `severity`, `since`, `until`, `limit` |
+
+- **Orari sempre in UTC** (`2026-12-07T10:00:00Z`), qualunque sia `DASHBOARD_TIME_ZONE`. Anche `since` e `until` sono
+  in UTC: un valore senza fuso viene letto come UTC.
+- **Paginazione a cursore**: la risposta ha `next`, `previous` e `results`. Non serve un `COUNT(*)` su tabelle da
+  milioni di righe e le pagine non "scivolano" mentre il collector inserisce dati. `limit` va da 1 a 1000 (default 100).
+- Un parametro non valido (`level=LOUD`, `since=ieri`) risponde `400` con il motivo, non `500`.
+
+```bash
+curl -s http://127.0.0.1:8050/api/hosts/
+curl -s "http://127.0.0.1:8050/api/anomalies/?severity=CRITICAL"
+curl -s "http://127.0.0.1:8050/api/metrics/series/?host=demo-srv&metric=cpu_percent&hours=6"
+```
+
+Dalla API a pandas, ad esempio per un notebook di analisi:
+
+```python
+import pandas as pd, requests
+
+data = requests.get("http://127.0.0.1:8050/api/metrics/series/",
+                    params={"host": "demo-srv", "metric": "cpu_percent", "hours": 24}).json()
+df = pd.DataFrame(data["points"], columns=["time", "value"]).assign(time=lambda d: pd.to_datetime(d["time"]))
+print(df.set_index("time").resample("15min").mean())
+```
 
 ## Verifica e output atteso
 

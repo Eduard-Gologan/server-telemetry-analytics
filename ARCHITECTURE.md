@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS system_metrics (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_host_name_time   -- one value per metric per instant: idempotent writes
     ON system_metrics (host, metric_name, collected_at);
+CREATE INDEX IF NOT EXISTS idx_metrics_time          -- newest-first listing in the API, across all hosts
+    ON system_metrics (collected_at);
 
 CREATE TABLE IF NOT EXISTS service_logs (
     id            INTEGER PRIMARY KEY,
@@ -60,6 +62,8 @@ CREATE INDEX IF NOT EXISTS idx_logs_host_service_time
     ON service_logs (host, service, logged_at);
 CREATE INDEX IF NOT EXISTS idx_logs_level_time
     ON service_logs (level, logged_at);
+CREATE INDEX IF NOT EXISTS idx_logs_time
+    ON service_logs (logged_at);
 
 CREATE TABLE IF NOT EXISTS anomalies (
     id              INTEGER PRIMARY KEY,
@@ -132,6 +136,8 @@ Rules every module must follow so the others can trust the data.
 
 **dashboard**
 - Read-only DB user/connection. No writes, no schema changes.
+- HTML pages and the JSON API (`/api/`, Django REST Framework) are GET-only and share the same queries
+  (`telemetry_ui/queries.py`). The API returns timestamps in UTC (`...Z`) and pages with a cursor (no `COUNT(*)`).
 
 **Schema changes**
 - Changes go through this file first; additive changes (new column with a default, new index) only, so older modules keep working.

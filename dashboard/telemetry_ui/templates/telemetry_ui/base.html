@@ -47,6 +47,7 @@
     <a href="{% url 'overview' %}" {% if request.resolver_match.url_name == 'overview' %}aria-current="page"{% endif %}>Panoramica</a>
     <a href="{% url 'anomalies' %}" {% if request.resolver_match.url_name == 'anomalies' %}aria-current="page"{% endif %}>Anomalie</a>
     <a href="{% url 'logs' %}" {% if request.resolver_match.url_name == 'logs' %}aria-current="page"{% endif %}>Log</a>
+    <a href="/api/">API</a>
   </nav>
   <span class="muted" style="margin-left:auto">Sola lettura · orari {% now "e" %}</span>
 </header>
