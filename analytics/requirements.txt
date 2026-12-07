@@ -1,0 +1,3 @@
+pandas>=2.1
+# only for DATABASE_URL=postgresql://... (SQLite uses the standard library)
+psycopg[binary]>=3.1

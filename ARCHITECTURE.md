@@ -111,7 +111,20 @@ Rules every module must follow so the others can trust the data.
 - `level` is normalised to the five allowed values before insert.
 
 **analytics → database**
-- Reads only rows with `collected_at` / `logged_at` inside `[window_start, window_end]`.
+- Windows are half-open `[window_start, window_end)` and aligned to multiples of `ANALYTICS_WINDOW_MINUTES`
+  since the Unix epoch (UTC), so every re-run over the same period produces the same `window_start`.
+- Reads the window plus a baseline of `ANALYTICS_BASELINE_HOURS` immediately before it; the baseline
+  is only used to compute "normal" values and is never flagged itself.
+- Methods (one anomaly row per host/subject/window/method, at the most extreme value in the window):
+  - `zscore`: `score = (value − baseline mean) / baseline std`, flagged when `|score| ≥ ANALYTICS_ZSCORE_THRESHOLD`;
+    `expected_value` = baseline mean.
+  - `iqr`: Tukey fences `Q1 − k·IQR`, `Q3 + k·IQR` from the baseline (`k = ANALYTICS_IQR_K`);
+    `score` = distance beyond the fence in IQRs; `expected_value` = baseline median.
+  - `error_rate` (logs): `ERROR` + `CRITICAL` count per service in the window vs. the per-window counts of the
+    baseline; flagged when count ≥ `ANALYTICS_ERROR_MIN_COUNT` and `(count − mean) / max(std, 1) ≥ ANALYTICS_ZSCORE_THRESHOLD`.
+  - Metrics with fewer than 10 baseline samples, or no spread (std or IQR = 0), are skipped.
+- Severity from `r = score / threshold` (for `iqr`: `r = 1 + score / k`):
+  `r < 1.5` LOW, `< 2` MEDIUM, `< 3` HIGH, otherwise CRITICAL.
 - Writes to `anomalies` only; never modifies collector tables.
 - Must be idempotent: the `UNIQUE (host, source, subject, window_start, method)` constraint rejects duplicates;
   insert with `ON CONFLICT DO NOTHING` (supported by both SQLite ≥ 3.24 and PostgreSQL).
