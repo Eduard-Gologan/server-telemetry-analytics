@@ -1,0 +1,65 @@
+{% extends "telemetry_ui/base.html" %}
+{% block title %}Panoramica{% endblock %}
+{% block content %}
+<h1>Panoramica</h1>
+<form class="filters" method="get">
+  {% include "telemetry_ui/_select.html" with name="host" label="Host" choices=host_choices current=filters.host %}
+  {% include "telemetry_ui/_select.html" with name="metric" label="Metrica" choices=metric_choices current=filters.metric %}
+  <label>Ore nel grafico <input type="number" name="hours" min="1" max="720" value="{{ hours }}"></label>
+  <button type="submit">Filtra</button> <a href="{% url 'overview' %}">Azzera</a>
+</form>
+
+<section>
+  <h2>Host</h2>
+  {% if hosts %}
+  <table>
+    <thead><tr><th>Host</th><th>Stato</th><th>Ultimo campione</th></tr></thead>
+    <tbody>{% for h in hosts %}
+      <tr><td>{{ h.host }}</td>
+          <td>{% if h.online %}<span class="badge s-good">online</span>{% else %}<span class="badge s-critical">nessun dato recente</span>{% endif %}</td>
+          <td>{{ h.last_seen|date:"Y-m-d H:i:s" }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">Nessuna metrica raccolta: avvia il collector.</p>{% endif %}
+</section>
+
+<section>
+  <h2>{{ chart_metric }}{% if unit %} ({{ unit }}){% endif %} · {{ chart_host }} · ultime {{ hours }} h</h2>
+  {% if chart %}
+  <svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" width="100%" role="img"
+       aria-label="Serie temporale di {{ chart_metric }} su {{ chart_host }}, {{ chart.points|length }} campioni">
+    {% for t in chart.ticks %}
+      <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+      <text x="{{ chart.left|add:'-6' }}" y="{{ t.y }}" text-anchor="end" dominant-baseline="middle">{{ t.label }}</text>
+    {% endfor %}
+    <text x="{{ chart.left }}" y="{{ chart.h|add:'-6' }}">{{ chart.start|date:"Y-m-d H:i" }}</text>
+    <text x="{{ chart.right }}" y="{{ chart.h|add:'-6' }}" text-anchor="end">{{ chart.end|date:"Y-m-d H:i" }}</text>
+    <polyline class="line" points="{{ chart.polyline }}"/>
+    {% for p in chart.points %}<circle class="hit" cx="{{ p.x }}" cy="{{ p.y }}" r="5"><title>{{ p.t|date:"Y-m-d H:i:s" }} · {{ p.v|floatformat:2 }}</title></circle>{% endfor %}
+  </svg>
+  {% else %}<p class="muted">Dati insufficienti per il grafico (servono almeno 2 campioni).</p>{% endif %}
+</section>
+
+<section>
+  <h2>Ultime metriche</h2>
+  <table>
+    <thead><tr><th>Host</th><th>Metrica</th><th>Valore</th><th>Unità</th><th>Rilevata</th></tr></thead>
+    <tbody>{% for m in latest %}
+      <tr><td>{{ m.host }}</td><td>{{ m.metric_name }}</td><td class="num">{{ m.metric_value|floatformat:2 }}</td>
+          <td>{{ m.unit }}</td><td>{{ m.collected_at|date:"Y-m-d H:i:s" }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="muted">Nessuna metrica.</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Servizi (ultimo evento)</h2>
+  <table>
+    <thead><tr><th>Host</th><th>Servizio</th><th>Livello</th><th>Messaggio</th><th>Quando</th></tr></thead>
+    <tbody>{% for s in services %}
+      <tr><td>{{ s.host }}</td><td><a href="{% url 'logs' %}?host={{ s.host|urlencode }}&service={{ s.service|urlencode }}">{{ s.service }}</a></td>
+          <td>{% include "telemetry_ui/_status.html" with value=s.level %}</td>
+          <td>{{ s.message|truncatechars:120 }}</td><td>{{ s.logged_at|date:"Y-m-d H:i:s" }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="muted">Nessun evento di servizio.</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endblock %}

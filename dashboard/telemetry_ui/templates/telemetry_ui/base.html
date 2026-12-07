@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Telemetry</title>
+<style>
+  :root { --bg:#f6f6f6; --surface:#fff; --text:#191919; --muted:#666; --line:#e2e2e2; --series:#257de0;
+          --good:#0aac23; --warning:#fbb315; --serious:#f18a59; --critical:#dc3c3d; --neutral:#9c9c9c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111; --surface:#191919; --text:#efefef; --muted:#9c9c9c; --line:#383838; --series:#338ced; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:24px; align-items:center; padding:12px 24px; background:var(--surface); border-bottom:1px solid var(--line); }
+  header strong { font-size:16px; }
+  nav a { color:var(--muted); text-decoration:none; margin-right:16px; padding:4px 0; }
+  nav a[aria-current] { color:var(--text); border-bottom:2px solid var(--series); }
+  main { max-width:1200px; margin:0 auto; padding:24px; }
+  h1 { font-size:20px; margin:0 0 16px; } h2 { font-size:16px; margin:0 0 12px; }
+  section { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:20px; overflow-x:auto; }
+  form.filters { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-bottom:20px; }
+  form.filters label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:4px; }
+  select, input, button { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--text); }
+  button { cursor:pointer; background:var(--series); border-color:var(--series); color:#fff; }
+  form.filters a { color:var(--muted); padding:6px 0; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .muted { color:var(--muted); }
+  .badge { white-space:nowrap; }
+  .badge::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--neutral); }
+  .s-good::before { background:var(--good); } .s-warning::before { background:var(--warning); }
+  .s-serious::before { background:var(--serious); } .s-critical::before { background:var(--critical); }
+  .pager { display:flex; gap:12px; margin-top:12px; color:var(--muted); }
+  .pager a { color:var(--series); }
+  svg text { fill:var(--muted); font-size:11px; }
+  svg .grid { stroke:var(--line); } svg .line { fill:none; stroke:var(--series); stroke-width:2; stroke-linejoin:round; }
+  svg .hit { fill:transparent; } svg .hit:hover { fill:var(--series); stroke:var(--surface); stroke-width:2; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Server telemetry</strong>
+  <nav>
+    <a href="{% url 'overview' %}" {% if request.resolver_match.url_name == 'overview' %}aria-current="page"{% endif %}>Panoramica</a>
+    <a href="{% url 'anomalies' %}" {% if request.resolver_match.url_name == 'anomalies' %}aria-current="page"{% endif %}>Anomalie</a>
+    <a href="{% url 'logs' %}" {% if request.resolver_match.url_name == 'logs' %}aria-current="page"{% endif %}>Log</a>
+  </nav>
+  <span class="muted" style="margin-left:auto">Sola lettura · orari {% now "e" %}</span>
+</header>
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

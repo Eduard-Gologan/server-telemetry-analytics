@@ -1,0 +1,7 @@
+{% if page.paginator.num_pages > 1 %}
+<div class="pager">
+  {% if page.has_previous %}<a href="?{{ qs }}{% if qs %}&{% endif %}page={{ page.previous_page_number }}">← precedenti</a>{% endif %}
+  <span>pagina {{ page.number }} di {{ page.paginator.num_pages }} ({{ page.paginator.count }} righe)</span>
+  {% if page.has_next %}<a href="?{{ qs }}{% if qs %}&{% endif %}page={{ page.next_page_number }}">successivi →</a>{% endif %}
+</div>
+{% endif %}

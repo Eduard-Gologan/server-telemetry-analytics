@@ -1,0 +1,6 @@
+<label>{{ label }}
+  <select name="{{ name }}">
+    <option value="">Tutti</option>
+    {% for c in choices %}<option value="{{ c }}" {% if c == current %}selected{% endif %}>{{ c }}</option>{% endfor %}
+  </select>
+</label>

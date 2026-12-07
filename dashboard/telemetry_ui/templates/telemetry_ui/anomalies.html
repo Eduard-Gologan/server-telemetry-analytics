@@ -1,0 +1,27 @@
+{% extends "telemetry_ui/base.html" %}
+{% block title %}Anomalie{% endblock %}
+{% block content %}
+<h1>Anomalie rilevate</h1>
+<form class="filters" method="get">
+  {% include "telemetry_ui/_select.html" with name="host" label="Host" choices=host_choices current=filters.host %}
+  {% include "telemetry_ui/_select.html" with name="method" label="Metodo" choices=method_choices current=filters.method %}
+  {% include "telemetry_ui/_select.html" with name="severity" label="Severità" choices=severity_choices current=filters.severity %}
+  <button type="submit">Filtra</button> <a href="{% url 'anomalies' %}">Azzera</a>
+</form>
+<section>
+  <p class="muted">Ordinate per severità, poi finestra più recente.</p>
+  <table>
+    <thead><tr><th>Severità</th><th>Finestra</th><th>Host</th><th>Origine</th><th>Soggetto</th><th>Metodo</th>
+      <th>Osservato</th><th>Atteso</th><th>Score</th><th>Descrizione</th></tr></thead>
+    <tbody>{% for a in page %}
+      <tr><td>{% include "telemetry_ui/_status.html" with value=a.severity %}</td>
+          <td>{{ a.window_start|date:"Y-m-d H:i" }} → {{ a.window_end|date:"H:i" }}</td>
+          <td>{{ a.host }}</td><td>{{ a.source }}</td><td>{{ a.subject }}</td><td>{{ a.method }}</td>
+          <td class="num">{{ a.observed_value|floatformat:2|default:"—" }}</td>
+          <td class="num">{{ a.expected_value|floatformat:2|default:"—" }}</td>
+          <td class="num">{{ a.score|floatformat:2 }}</td><td>{{ a.description|default:"" }}</td></tr>
+    {% empty %}<tr><td colspan="10" class="muted">Nessuna anomalia con questi filtri.</td></tr>{% endfor %}</tbody>
+  </table>
+  {% include "telemetry_ui/_pager.html" %}
+</section>
+{% endblock %}

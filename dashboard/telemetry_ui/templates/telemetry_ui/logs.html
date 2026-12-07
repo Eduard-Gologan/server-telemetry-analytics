@@ -1,0 +1,21 @@
+{% extends "telemetry_ui/base.html" %}
+{% block title %}Log{% endblock %}
+{% block content %}
+<h1>Eventi di log</h1>
+<form class="filters" method="get">
+  {% include "telemetry_ui/_select.html" with name="host" label="Host" choices=host_choices current=filters.host %}
+  {% include "telemetry_ui/_select.html" with name="service" label="Servizio" choices=service_choices current=filters.service %}
+  {% include "telemetry_ui/_select.html" with name="level" label="Livello" choices=level_choices current=filters.level %}
+  <button type="submit">Filtra</button> <a href="{% url 'logs' %}">Azzera</a>
+</form>
+<section>
+  <table>
+    <thead><tr><th>Quando</th><th>Host</th><th>Servizio</th><th>Livello</th><th>Messaggio</th></tr></thead>
+    <tbody>{% for l in page %}
+      <tr><td>{{ l.logged_at|date:"Y-m-d H:i:s" }}</td><td>{{ l.host }}</td><td>{{ l.service }}</td>
+          <td>{% include "telemetry_ui/_status.html" with value=l.level %}</td><td>{{ l.message }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="muted">Nessun evento con questi filtri.</td></tr>{% endfor %}</tbody>
+  </table>
+  {% include "telemetry_ui/_pager.html" %}
+</section>
+{% endblock %}
