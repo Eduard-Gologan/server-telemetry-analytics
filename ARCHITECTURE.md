@@ -1,0 +1,113 @@
+# Architecture — server-telemetry-analytics
+
+Three independent modules share **one database** and talk to each other only through it.
+
+```
+ ┌───────────┐  INSERT   ┌──────────────────────────┐  SELECT   ┌───────────┐
+ │ collector │ ────────▶ │ system_metrics           │ ────────▶ │ analytics │
+ │           │           │ service_logs             │           │           │
+ └───────────┘           │                          │ ◀──────── └───────────┘
+                         │ anomalies                │  INSERT
+                         └──────────────────────────┘
+                                     │ SELECT (read-only)
+                                     ▼
+                               ┌───────────┐
+                               │ dashboard │
+                               └───────────┘
+```
+
+| Module | Writes | Reads |
+|--------|--------|-------|
+| `collector/` | `system_metrics`, `service_logs` | — |
+| `analytics/` | `anomalies` | `system_metrics`, `service_logs` |
+| `dashboard/` | — (read-only) | all three tables |
+
+The connection string comes from `DATABASE_URL` (see `.env.example`): SQLite for local dev, PostgreSQL in production.
+
+## Shared SQL schema
+
+Written in the subset of SQL that SQLite and PostgreSQL both accept. The **only** dialect difference is the
+auto-increment primary key:
+
+| | SQLite | PostgreSQL |
+|-|--------|------------|
+| `id` column | `INTEGER PRIMARY KEY` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` |
+
+```sql
+CREATE TABLE IF NOT EXISTS system_metrics (
+    id            INTEGER PRIMARY KEY,
+    collected_at  TIMESTAMP        NOT NULL,          -- UTC
+    host          VARCHAR(255)     NOT NULL,
+    metric_name   VARCHAR(64)      NOT NULL,          -- e.g. cpu_percent, mem_percent, disk_percent, net_rx_bytes
+    metric_value  DOUBLE PRECISION NOT NULL,
+    unit          VARCHAR(16)      NOT NULL           -- percent, bytes, ms, count
+);
+CREATE INDEX IF NOT EXISTS idx_metrics_host_name_time
+    ON system_metrics (host, metric_name, collected_at);
+
+CREATE TABLE IF NOT EXISTS service_logs (
+    id            INTEGER PRIMARY KEY,
+    logged_at     TIMESTAMP        NOT NULL,          -- UTC
+    host          VARCHAR(255)     NOT NULL,
+    service       VARCHAR(128)     NOT NULL,          -- e.g. nginx, sshd, postgresql
+    level         VARCHAR(8)       NOT NULL
+                  CHECK (level IN ('DEBUG','INFO','WARNING','ERROR','CRITICAL')),
+    message       TEXT             NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_logs_host_service_time
+    ON service_logs (host, service, logged_at);
+CREATE INDEX IF NOT EXISTS idx_logs_level_time
+    ON service_logs (level, logged_at);
+
+CREATE TABLE IF NOT EXISTS anomalies (
+    id              INTEGER PRIMARY KEY,
+    detected_at     TIMESTAMP        NOT NULL,        -- UTC, when analytics flagged it
+    window_start    TIMESTAMP        NOT NULL,        -- UTC, analysed interval
+    window_end      TIMESTAMP        NOT NULL,
+    host            VARCHAR(255)     NOT NULL,
+    source          VARCHAR(16)      NOT NULL
+                    CHECK (source IN ('metric','log')),
+    subject         VARCHAR(128)     NOT NULL,        -- metric_name or service
+    observed_value  DOUBLE PRECISION,                 -- NULL for pure log anomalies
+    expected_value  DOUBLE PRECISION,
+    score           DOUBLE PRECISION NOT NULL,        -- e.g. z-score
+    severity        VARCHAR(8)       NOT NULL
+                    CHECK (severity IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+    method          VARCHAR(32)      NOT NULL,        -- e.g. zscore, iqr, error_rate
+    description     TEXT,
+    CHECK (window_start <= window_end),
+    UNIQUE (host, source, subject, window_start, method)   -- makes re-runs idempotent
+);
+CREATE INDEX IF NOT EXISTS idx_anomalies_host_time
+    ON anomalies (host, detected_at);
+```
+
+## Data contract
+
+Rules every module must follow so the others can trust the data.
+
+**Time**
+- All timestamps are **UTC**, written as ISO-8601 `YYYY-MM-DD HH:MM:SS` (no offset). Convert to local time only in the dashboard.
+
+**Identifiers**
+- `host` is the machine's hostname, lower-case (or `COLLECTOR_HOST_ID` if set). Same value in every table.
+- `metric_name`, `service` are `snake_case`, lower-case.
+
+**collector → database**
+- Append-only: never `UPDATE` or `DELETE` rows.
+- One row per metric per sample (long/"tidy" format), so new metrics need no schema change.
+- Core metrics, always present: `cpu_percent`, `mem_percent`, `disk_percent` (unit `percent`).
+- `level` is normalised to the five allowed values before insert.
+
+**analytics → database**
+- Reads only rows with `collected_at` / `logged_at` inside `[window_start, window_end]`.
+- Writes to `anomalies` only; never modifies collector tables.
+- Must be idempotent: the `UNIQUE (host, source, subject, window_start, method)` constraint rejects duplicates;
+  insert with `ON CONFLICT DO NOTHING` (supported by both SQLite ≥ 3.24 and PostgreSQL).
+- `subject` holds the `metric_name` when `source = 'metric'` and the `service` when `source = 'log'`.
+
+**dashboard**
+- Read-only DB user/connection. No writes, no schema changes.
+
+**Schema changes**
+- Changes go through this file first; additive changes (new column with a default, new index) only, so older modules keep working.
