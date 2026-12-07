@@ -22,6 +22,8 @@ Three independent modules share **one database** and talk to each other only thr
 | `analytics/` | `anomalies` | `system_metrics`, `service_logs` |
 | `dashboard/` | — (read-only) | all three tables |
 
+`schema.sql` is the executable copy of the DDL below (modules run it at start-up); a unit test keeps the two identical.
+
 The connection string comes from `DATABASE_URL` (see `.env.example`): SQLite for local dev, PostgreSQL in production.
 
 ## Shared SQL schema
@@ -40,9 +42,9 @@ CREATE TABLE IF NOT EXISTS system_metrics (
     host          VARCHAR(255)     NOT NULL,
     metric_name   VARCHAR(64)      NOT NULL,          -- e.g. cpu_percent, mem_percent, disk_percent, net_rx_bytes
     metric_value  DOUBLE PRECISION NOT NULL,
-    unit          VARCHAR(16)      NOT NULL           -- percent, bytes, ms, count
+    unit          VARCHAR(16)      NOT NULL           -- percent, bytes, load, celsius, ms, count
 );
-CREATE INDEX IF NOT EXISTS idx_metrics_host_name_time
+CREATE UNIQUE INDEX IF NOT EXISTS uq_metrics_host_name_time   -- one value per metric per instant: idempotent writes
     ON system_metrics (host, metric_name, collected_at);
 
 CREATE TABLE IF NOT EXISTS service_logs (
@@ -97,6 +99,15 @@ Rules every module must follow so the others can trust the data.
 - Append-only: never `UPDATE` or `DELETE` rows.
 - One row per metric per sample (long/"tidy" format), so new metrics need no schema change.
 - Core metrics, always present: `cpu_percent`, `mem_percent`, `disk_percent` (unit `percent`).
+- Other metrics: `load_1m|5m|15m` (`load`), `mem_used_bytes`, `mem_available_bytes`, `disk_used_bytes`,
+  `disk_free_bytes` (`bytes`), `cpu_temp_celsius` (`celsius`, only when a sensor exists).
+- Disk metrics for `/` use the plain name; every other mount appends `@<mountpoint>`,
+  e.g. `disk_percent@/mnt/usb` (whole name truncated to 64 chars).
+- Metric inserts use `ON CONFLICT DO NOTHING`: re-sending the same sample is a no-op (unique index above).
+- Journal events are read incrementally from the journald cursor (kept in `COLLECTOR_STATE_DIR`), so each event is stored once.
+- `service` = systemd unit name, lower-case, without `.service`, `-` → `_` (e.g. `ssh`, `systemd_logind`).
+- Level mapping: journald priority 0–2 → `CRITICAL`, 3 → `ERROR`, 4 → `WARNING`, 5–6 → `INFO`, 7 → `DEBUG`;
+  text aliases such as `WARN`, `ERR`, `FATAL` map to the nearest allowed value.
 - `level` is normalised to the five allowed values before insert.
 
 **analytics → database**

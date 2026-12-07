@@ -1,0 +1,3 @@
+psutil>=5.9
+# only for DATABASE_URL=postgresql://... (SQLite uses the standard library)
+psycopg[binary]>=3.1
