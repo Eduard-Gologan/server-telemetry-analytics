@@ -52,10 +52,12 @@ def seed(database: db.Database) -> None:
              (ts(WINDOW_START + timedelta(minutes=8)), "srv1", "cron", "WARNING", "job slow"),
              (ts(WINDOW_START + timedelta(hours=1, minutes=5)), "srv1", "nginx", "ERROR", "after window, ignored")]
 
-    database.conn.executemany("INSERT INTO system_metrics (collected_at, host, metric_name, metric_value, unit) "
-                              "VALUES (?, ?, ?, ?, ?)", metrics)
-    database.conn.executemany("INSERT INTO service_logs (logged_at, host, service, level, message) "
-                              "VALUES (?, ?, ?, ?, ?)", logs)
+    p = database.ph  # "?" on SQLite, "%s" on PostgreSQL: test_postgres.py reuses this scenario
+    cur = database.conn.cursor()
+    cur.executemany("INSERT INTO system_metrics (collected_at, host, metric_name, metric_value, unit) "
+                    f"VALUES ({p}, {p}, {p}, {p}, {p})", metrics)
+    cur.executemany("INSERT INTO service_logs (logged_at, host, service, level, message) "
+                    f"VALUES ({p}, {p}, {p}, {p}, {p})", logs)
     database.conn.commit()
 
 

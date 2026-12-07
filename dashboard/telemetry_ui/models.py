@@ -1,9 +1,24 @@
 """Unmanaged, read-only views of the shared tables in schema.sql (owned by collector/ and analytics/)."""
+from datetime import timezone
+
 from django.db import models
 
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 METHODS = ("zscore", "iqr", "error_rate")
+
+
+class UTCDateTimeField(models.DateTimeField):
+    """`TIMESTAMP` column holding naive UTC (ARCHITECTURE.md), always returned as an aware UTC datetime.
+
+    With USE_TZ the SQLite backend already does this, but PostgreSQL returns a `TIMESTAMP WITHOUT TIME ZONE`
+    as a naive datetime, which then breaks arithmetic with `timezone.now()` and local-time display.
+    """
+
+    def from_db_value(self, value, expression, connection):
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class ReadOnlyModel(models.Model):
@@ -21,7 +36,7 @@ class ReadOnlyModel(models.Model):
 
 
 class SystemMetric(ReadOnlyModel):
-    collected_at = models.DateTimeField()
+    collected_at = UTCDateTimeField()
     host = models.CharField(max_length=255)
     metric_name = models.CharField(max_length=64)
     metric_value = models.FloatField()
@@ -32,7 +47,7 @@ class SystemMetric(ReadOnlyModel):
 
 
 class ServiceLog(ReadOnlyModel):
-    logged_at = models.DateTimeField()
+    logged_at = UTCDateTimeField()
     host = models.CharField(max_length=255)
     service = models.CharField(max_length=128)
     level = models.CharField(max_length=8)
@@ -43,9 +58,9 @@ class ServiceLog(ReadOnlyModel):
 
 
 class Anomaly(ReadOnlyModel):
-    detected_at = models.DateTimeField()
-    window_start = models.DateTimeField()
-    window_end = models.DateTimeField()
+    detected_at = UTCDateTimeField()
+    window_start = UTCDateTimeField()
+    window_end = UTCDateTimeField()
     host = models.CharField(max_length=255)
     source = models.CharField(max_length=16)
     subject = models.CharField(max_length=128)
