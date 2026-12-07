@@ -1,0 +1,5 @@
+# Everything the server needs, in one venv: the three modules + a production WSGI server.
+-r ../collector/requirements.txt
+-r ../analytics/requirements.txt
+-r ../dashboard/requirements.txt
+gunicorn>=23.0

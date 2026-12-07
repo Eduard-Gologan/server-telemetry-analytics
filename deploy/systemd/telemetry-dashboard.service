@@ -1,0 +1,28 @@
+[Unit]
+Description=Server telemetry dashboard (Django + gunicorn, unix socket for Caddy)
+Documentation=https://github.com/Eduard-Gologan/server-telemetry-analytics/blob/main/docs/deploy.md
+After=network-online.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=telemetry_web
+Group=telemetry_web
+WorkingDirectory=/opt/server-telemetry-analytics/dashboard
+EnvironmentFile=/etc/server-telemetry-analytics/dashboard.env
+# 2 workers: enough for one user, ~140 MB RAM in total (master + 2 workers). No TCP port: Caddy (Docker) reaches the socket
+# through a bind mount of /srv/telemetry/run, so nothing listens on the LAN.
+ExecStart=/opt/server-telemetry-analytics/.venv/bin/gunicorn dashboard.wsgi:application \
+    --workers 2 \
+    --bind unix:/srv/telemetry/run/gunicorn.sock \
+    --access-logfile -
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/telemetry/run
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

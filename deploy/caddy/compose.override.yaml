@@ -1,0 +1,6 @@
+# Merge into the Caddy stack's compose.yaml (or save next to it as compose.override.yaml):
+# gives the Caddy container access to the dashboard's unix socket on the host.
+services:
+  caddy:
+    volumes:
+      - /srv/telemetry/run:/run/telemetry:ro
