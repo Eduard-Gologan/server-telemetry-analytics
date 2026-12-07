@@ -54,7 +54,9 @@ COLLECTOR_INTERVAL_SECONDS = int(env("COLLECTOR_INTERVAL_SECONDS") or 60)
 # No sessions, logins or forms that need signing: a random per-process key is enough unless one is provided.
 SECRET_KEY = env("DJANGO_SECRET_KEY") or secrets.token_urlsafe(50)
 DEBUG = (env("DASHBOARD_DEBUG") or "false").lower() in ("1", "true", "yes")
-ALLOWED_HOSTS = sorted({DASHBOARD_HOST, "127.0.0.1", "localhost"})
+# Behind a reverse proxy add its host name, e.g. DASHBOARD_ALLOWED_HOSTS=telemetry.home.arpa
+EXTRA_HOSTS = {h.strip() for h in (env("DASHBOARD_ALLOWED_HOSTS") or "").split(",") if h.strip()}
+ALLOWED_HOSTS = sorted({DASHBOARD_HOST, "127.0.0.1", "localhost"} | EXTRA_HOSTS)
 
 INSTALLED_APPS = ["telemetry_ui"]
 MIDDLEWARE = [

@@ -1,0 +1,20 @@
+[Unit]
+Description=Server telemetry analytics (anomalies for the last complete window)
+Documentation=https://github.com/Eduard-Gologan/server-telemetry-analytics/blob/main/docs/deploy.md
+After=network-online.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+User=telemetry
+Group=telemetry
+WorkingDirectory=/opt/server-telemetry-analytics
+EnvironmentFile=/etc/server-telemetry-analytics/telemetry.env
+ExecStart=/opt/server-telemetry-analytics/.venv/bin/python -m analytics.main --once
+# pandas on a 4 GB Celeron: lower priority than the real services
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

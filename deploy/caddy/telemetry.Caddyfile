@@ -1,0 +1,5 @@
+# Add to the Caddyfile of the Caddy container (local_certs already set in the global block).
+# The upstream is gunicorn's unix socket, bind-mounted into the container (see compose.override.yaml).
+telemetry.home.arpa {
+	reverse_proxy unix//run/telemetry/gunicorn.sock
+}

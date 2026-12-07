@@ -1,0 +1,11 @@
+[Unit]
+Description=Run telemetry analytics every hour, 5 minutes past (after the window has closed)
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+# catch up after a reboot or shutdown
+Persistent=true
+Unit=telemetry-analytics.service
+
+[Install]
+WantedBy=timers.target

@@ -64,7 +64,8 @@ I test verificano che l'hash del file del database resti identico dopo la naviga
 | Analisi | `pandas`, `numpy` |
 | Web | Django 5.2+, template HTML con grafici SVG generati lato server (nessun JS o CDN) |
 | Database | SQLite (stdlib) in sviluppo · PostgreSQL con `psycopg` 3 in produzione |
-| Test | `unittest` (39 test, SQLite in memoria o su file temporaneo, comandi di sistema simulati con mock) |
+| Test | `unittest`: 39 test su SQLite (in memoria o file temporaneo, comandi di sistema simulati con mock) + 7 test di integrazione su PostgreSQL, eseguiti in CI con GitHub Actions |
+| Deploy | systemd (service + timer), gunicorn su socket unix, Caddy come reverse proxy HTTPS ([`docs/deploy.md`](docs/deploy.md)) |
 
 ## Struttura del repository
 
@@ -91,9 +92,15 @@ server-telemetry-analytics/
 │   ├── dashboard/           #   settings (DATABASE_URL -> connessione read-only), urls, wsgi
 │   ├── telemetry_ui/        #   modelli non gestiti, router, viste, template
 │   └── requirements.txt
+├── deploy/                  # produzione: unit systemd, env di esempio, ruoli PostgreSQL, blocco Caddy
+│   ├── systemd/             #   collector e analytics (service + timer), dashboard (gunicorn)
+│   ├── env/ · postgresql/ · caddy/
+│   └── requirements-server.txt
+├── docs/deploy.md           # installazione passo passo sul server, verifiche, troubleshooting
+├── .github/workflows/       # CI: tutti i test, anche su un PostgreSQL 18 di servizio
 ├── scripts/
 │   └── seed_demo_data.py    # dati sintetici di prova con anomalie già inserite
-└── tests/                   # test_collector.py · test_analytics.py · test_dashboard.py
+└── tests/                   # test_collector.py · test_analytics.py · test_dashboard.py · test_postgres.py
 ```
 
 ## Provare la pipeline in locale (SQLite)
@@ -169,13 +176,23 @@ Apri <http://127.0.0.1:8050>:
 python -m unittest discover -s tests -t .
 ```
 
+I test di `tests/test_postgres.py` vengono saltati (`skipped=7`) finché non indichi un database PostgreSQL di prova.
+Il nome deve finire in `_test`, perché le tabelle vengono cancellate e ricreate:
+
+```bash
+createdb telemetry_test
+TEST_POSTGRES_URL=postgresql:///telemetry_test python -m unittest discover -s tests -t .
+```
+
+`seed_demo_data.py` scrive nel database di `DATABASE_URL`, quindi la demo funziona anche su PostgreSQL.
+
 ## Verifica e output atteso
 
 Dopo `seed_demo_data.py`, l'analisi segnala le tre anomalie inserite nei dati:
 
 ```text
 $ python scripts/seed_demo_data.py
-/path/to/server-telemetry-analytics/data/telemetry.db: 3120 metric rows, 39 log rows for demo-srv; anomalies planted in window 2026-12-07 10:00:00 UTC
+data/telemetry.db: 3120 metric rows, 39 log rows for demo-srv; anomalies planted in window 2026-12-07 10:00:00 UTC
 
 $ python -m analytics.main --once
 INFO analytics: window 2026-12-07 10:00:00 - 2026-12-07 11:00:00: 3 anomalies found, 3 new
@@ -215,9 +232,14 @@ Comandi utili sul server: `ss -tulpn | grep 8050` (porta in ascolto), `journalct
 
 ## Note per la produzione
 
+La guida completa per il server (Ubuntu Server, PostgreSQL nativo, Caddy in Docker) è in
+[`docs/deploy.md`](docs/deploy.md). In sintesi:
+
 - `DATABASE_URL=postgresql://...` per tutti e tre i moduli. Per la dashboard usa un ruolo PostgreSQL con solo `SELECT`.
   La connessione è comunque aperta in sola lettura.
+- Sul server non servono password: i servizi girano come utenti di sistema dedicati (`telemetry`, `telemetry_web`) e
+  si collegano a PostgreSQL via socket locale con autenticazione `peer`.
 - I segreti stanno solo in `.env`, che è escluso da `.gitignore`. `DJANGO_SECRET_KEY` vuota genera una chiave casuale a
   ogni avvio: va bene perché la dashboard non ha sessioni né login.
 - `runserver` va bene solo per lo sviluppo: in produzione servi `dashboard.wsgi` con un server WSGI (ad es. gunicorn)
-  dietro un reverse proxy con autenticazione.
+  dietro un reverse proxy. In `deploy/` gunicorn ascolta su un socket unix, quindi nessuna porta è aperta sulla LAN.

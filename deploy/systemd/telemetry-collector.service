@@ -1,0 +1,21 @@
+[Unit]
+Description=Server telemetry collector (one cycle: metrics + journald -> PostgreSQL)
+Documentation=https://github.com/Eduard-Gologan/server-telemetry-analytics/blob/main/docs/deploy.md
+After=network-online.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+User=telemetry
+Group=telemetry
+# read the system journal without root
+SupplementaryGroups=systemd-journal
+WorkingDirectory=/opt/server-telemetry-analytics
+EnvironmentFile=/etc/server-telemetry-analytics/telemetry.env
+ExecStart=/opt/server-telemetry-analytics/.venv/bin/python -m collector.main --once
+# journald cursor lives in /var/lib/telemetry-collector (COLLECTOR_STATE_DIR)
+StateDirectory=telemetry-collector
+TimeoutStartSec=50
+NoNewPrivileges=yes
+# No ProtectSystem/ProtectHome/PrivateTmp here: they add bind mounts (/usr, /etc, /home, /tmp) to the
+# service's mount namespace, and psutil would report them as extra disks (disk_percent@/tmp ...).
